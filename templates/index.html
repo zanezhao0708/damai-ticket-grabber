@@ -70,7 +70,14 @@
 
   /* 表单 */
   .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px 14px; }
-  .field.full { grid-column: 1 / -1; }
+  .field.full { grid-column: 1 / -1; min-width:0; }
+  .preview-input {display:flex; gap:8px;}
+  .preview-input input {min-width:0; flex:1;}
+  #previewResult {white-space:pre-line; overflow-wrap:anywhere; line-height:1.65;
+                  font-size:13px; margin-top:8px; color:var(--muted);}
+  #previewResult.error {color:var(--red);}
+  #officialLink {font-size:13px;color:var(--accent2);}
+  @media(max-width:520px) { .form-grid {grid-template-columns:minmax(0,1fr);} }
   label { display:block; font-size:12px; color:var(--muted); margin-bottom:5px; }
   label b { color:var(--accent2); font-weight:600; }
   input[type=text], input[type=number] {
@@ -168,9 +175,14 @@
     <div class="card">
       <h2><span class="ico">⚙️</span>抢票参数</h2>
       <div class="form-grid">
-        <div class="field">
-          <label>演出ID <b>*</b></label>
-          <input type="text" id="item_id" placeholder="1068684284719">
+        <div class="field full">
+          <label for="item_id">演出 ID 或大麦详情链接 <b>*</b></label>
+          <div class="preview-input">
+            <input type="text" id="item_id" placeholder="粘贴链接或输入数字 ID" autocomplete="off">
+            <button type="button" class="btn-ghost" id="btnPreview">查看演出</button>
+          </div>
+          <div id="previewResult" role="status" aria-live="polite">仅查询公开信息，无需登录，不会下单。</div>
+          <a id="officialLink" hidden target="_blank" rel="noopener noreferrer">打开大麦详情页</a>
         </div>
         <div class="field">
           <label>场次关键词（模糊）</label>
@@ -199,7 +211,6 @@
         <div class="field full">
           <div class="checks">
             <label class="check"><input type="checkbox" id="fast_mode" checked> ⚡ 极速模式（预热+秒点）</label>
-            <label class="check"><input type="checkbox" id="headless"> 无头模式（隐藏浏览器）</label>
           </div>
         </div>
         <div class="hint">
@@ -251,7 +262,7 @@ let lastLogId = 0;
 let polling = null;
 
 // ---------- 配置本地持久化 ----------
-const FIELDS = ['item_id','session_keyword','ticket_keyword','quantity','start_time','max_retry','request_interval','fast_mode','headless'];
+const FIELDS = ['item_id','session_keyword','ticket_keyword','quantity','start_time','max_retry','request_interval','fast_mode'];
 
 function saveConfig() {
   const cfg = {};
@@ -259,6 +270,8 @@ function saveConfig() {
     const el = $(f);
     cfg[f] = el.type === 'checkbox' ? el.checked : el.value;
   });
+  // Only keep numeric IDs locally, never a full shared URL.
+  if (!/^[0-9]{1,20}$/.test(cfg.item_id)) delete cfg.item_id;
   localStorage.setItem('damai_config', JSON.stringify(cfg));
 }
 
@@ -322,6 +335,45 @@ async function pollLogs() {
 function escapeHtml(s) {
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
+
+// Read-only preview has no connection to the purchase task.
+const previewButton = $('btnPreview'), result = $('previewResult'), link = $('officialLink');
+$('item_id').addEventListener('input', () => {
+  result.textContent = '仅查询公开信息，无需登录，不会下单。';
+  result.classList.remove('error');
+  link.hidden = true;
+});
+previewButton.addEventListener('click', async () => {
+  const value = $('item_id').value.trim();
+  previewButton.disabled = true;
+  link.hidden = true;
+  result.classList.remove('error');
+  result.textContent = '正在读取演出详情…';
+  try {
+    const response = await fetch('/api/preview', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({item_id:value})
+    });
+    const data = await response.json();
+    if ($('item_id').value.trim() !== value) return;
+    if (!data.ok) {
+      if (data.url) { link.href = data.url; link.hidden = false; }
+      throw new Error(data.error);
+    }
+    const event = data.event;
+    result.textContent = [event.name, event.date, event.venue, event.description]
+      .filter(Boolean).join('\n');
+    link.href = event.url;
+    link.hidden = false;
+  } catch (err) {
+    if ($('item_id').value.trim() === value) {
+      result.classList.add('error');
+      result.textContent = err.message || '预览失败，请检查本地服务。';
+    }
+  } finally {
+    previewButton.disabled = false;
+  }
+});
 
 // ---------- 按钮事件 ----------
 $('btnStart').addEventListener('click', async () => {

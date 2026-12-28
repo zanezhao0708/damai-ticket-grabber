@@ -21,6 +21,8 @@ import logging
 
 from flask import Flask, render_template, request, jsonify
 
+from public_event import DETAIL_URL, PreviewError, item_number, preview
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from damai_ticket_study import TicketConfig, DamaiTicketBot, logger as core_logger
 
@@ -101,10 +103,13 @@ def _web_login_wait():
     append_log("请在弹出的浏览器窗口中完成登录（扫码/验证码）", "WARNING")
     append_log("登录完成后，点击网页上的「✓ 我已登录完成」按钮", "WARNING")
     append_log("=" * 46, "WARNING")
-    login_event.wait(timeout=600)  # 最长等10分钟
+    confirmed = login_event.wait(timeout=600)
     with _state_lock:
         waiting_login = False
-    append_log("登录确认完成，继续执行...")
+    if not confirmed:
+        raise TimeoutError("登录等待超时，任务已结束")
+    if not bot.stop_requested:
+        append_log("登录确认完成，继续执行...")
 
 
 def _web_success():
@@ -120,6 +125,20 @@ def _web_success():
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.post("/api/preview")
+def api_preview():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="请输入演出 ID 或详情链接。"), 400
+    try:
+        number = item_number(data.get("item_id", ""))
+        return jsonify(ok=True, event=preview(number))
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except PreviewError as exc:
+        return jsonify(ok=False, error=str(exc), url=f"{DETAIL_URL}?id={number}"), 502
 
 
 @app.route("/api/status")
@@ -159,10 +178,13 @@ def api_start():
     data = request.get_json(silent=True) or {}
 
     # 参数校验
-    item_id = str(data.get("item_id", "")).strip()
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="参数格式不正确"), 400
+    try:
+        item_id = item_number(data.get("item_id", ""))
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
     ticket_kw = str(data.get("ticket_keyword", "")).strip()
-    if not item_id:
-        return jsonify({"ok": False, "error": "请填写演出ID（详情页URL item.htm?id= 后面的数字）"}), 400
     if not ticket_kw:
         return jsonify({"ok": False, "error": "请填写票档关键词（如 88元 / 前区互动）"}), 400
 
@@ -190,7 +212,7 @@ def api_start():
         quantity=quantity,
         start_time=start_time,
         fast_mode=bool(data.get("fast_mode", True)),
-        show_browser=not bool(data.get("headless", False)),
+        show_browser=True,
         max_retry=max_retry,
         request_interval=request_interval,
         warmup_seconds=60,
@@ -252,4 +274,4 @@ if __name__ == "__main__":
     print("  大麦网抢票工具 Web版（仅个人学习用途）")
     print("  浏览器打开: http://localhost:8787")
     print("=" * 50)
-    app.run(host="0.0.0.0", port=8787, debug=False, threaded=True)
+    app.run(host="127.0.0.1", port=8787, debug=False, threaded=True)

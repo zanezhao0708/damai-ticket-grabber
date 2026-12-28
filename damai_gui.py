@@ -81,7 +81,7 @@ class DamaiGUI:
         # core_logger.handlers = [h for h in core_logger.handlers if not isinstance(h, logging.StreamHandler)]
 
         self.append_log("欢迎使用大麦网抢票工具（仅个人学习用途）")
-        self.append_log("提示：首次运行需要手动登录，Cookie会自动保存")
+        self.append_log("提示：请在浏览器中手动登录，本工具不保存登录状态")
 
     # --------------------------------------------------------
     # 界面构建
@@ -135,8 +135,6 @@ class DamaiGUI:
         row4.pack(fill=tk.X, pady=3)
         self.fast_mode_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(row4, text="⚡极速模式（开售前预热+瞬间点击，比手速快）", variable=self.fast_mode_var).pack(side=tk.LEFT, padx=(86, 12))
-        self.headless_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row4, text="无头模式（隐藏浏览器）", variable=self.headless_var).pack(side=tk.LEFT)
 
         # 第五行：重试与间隔
         row5 = ttk.Frame(param_frame)
@@ -228,7 +226,7 @@ class DamaiGUI:
             "quantity": int(self.qty_var.get() or "1"),
             "start_time": self.start_time_var.get().strip() or None,
             "fast_mode": self.fast_mode_var.get(),
-            "show_browser": not self.headless_var.get(),
+            "show_browser": True,
             "max_retry": int(self.retry_var.get() or "50"),
             "request_interval": float(self.interval_var.get() or "0.5"),
         }
@@ -240,7 +238,6 @@ class DamaiGUI:
         self.qty_var.set(str(cfg.get("quantity", 1)))
         self.start_time_var.set(cfg.get("start_time") or "")
         self.fast_mode_var.set(cfg.get("fast_mode", True))
-        self.headless_var.set(not cfg.get("show_browser", True))
         self.retry_var.set(str(cfg.get("max_retry", 50)))
         self.interval_var.set(str(cfg.get("request_interval", 0.5)))
 
@@ -361,7 +358,10 @@ class DamaiGUI:
         self.append_log("=" * 46)
         self.root.after(0, lambda: self.login_btn.configure(state=tk.NORMAL))
         self.set_status("等待手动登录...", "#c78f00")
-        self.login_event.wait(timeout=600)  # 最长等10分钟
+        if not self.login_event.wait(timeout=600):
+            raise TimeoutError("登录等待超时，任务已结束")
+        if self.bot.stop_requested:
+            return
         self.set_status("登录完成，继续执行", "#0a7d32")
 
     def _on_success(self):

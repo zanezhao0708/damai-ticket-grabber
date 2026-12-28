@@ -11,3 +11,7 @@ damai_config.json
 
 # 打包
 *.zip
+
+# Local browser state
+damai_cookies.json
+*.cookies.json

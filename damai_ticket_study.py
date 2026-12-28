@@ -139,7 +139,7 @@ class DamaiTicketBot:
     
     核心思路:
     1. 使用Selenium模拟真实用户操作（而非纯HTTP请求，避免被检测）
-    2. 提前登录，保存Cookie，避免重复登录
+    2. 在当前浏览器中手动登录
     3. 准点监控开票状态，一旦可售立即执行选座/购票流程
     4. 快速完成日期→场次→票档→数量→购票的完整流程
     """
@@ -827,7 +827,7 @@ class DamaiTicketBot:
         1. 手动扫码登录（推荐，最稳定）
         2. 手机验证码登录
         3. 账号密码登录（可能需验证码）
-        这里采用【用户手动登录+保存Cookie】的方案
+        只在当前浏览器中使用登录状态
         """
         logger.info("请在浏览器中手动登录大麦网...")
         # 直接打开轻量登录页（passport.damai.cn），避免加载沉重的首页（视频/轮播）
@@ -845,41 +845,6 @@ class DamaiTicketBot:
         else:
             input("登录完成后，按回车键继续...")
 
-        # 保存Cookie（下次可免登录）
-        import json
-        cookies = self.driver.get_cookies()
-        with open("damai_cookies.json", "w") as f:
-            json.dump(cookies, f)
-        logger.info("登录成功，Cookie已保存到 damai_cookies.json")
-    
-    def load_cookies(self):
-        """加载已保存的Cookie"""
-        import json
-        import os
-        
-        cookie_file = "damai_cookies.json"
-        if not os.path.exists(cookie_file):
-            logger.info("无Cookie记录，需要登录")
-            return False
-        
-        try:
-            self.driver.get("https://www.damai.cn/")
-            with open(cookie_file, "r") as f:
-                cookies = json.load(f)
-            for cookie in cookies:
-                # 过滤掉不合法的cookie属性
-                if "sameSite" in cookie:
-                    del cookie["sameSite"]
-                try:
-                    self.driver.add_cookie(cookie)
-                except:
-                    pass
-            logger.info("Cookie加载成功")
-            return True
-        except Exception as e:
-            logger.warning(f"加载Cookie失败: {e}")
-            return False
-    
     def go_to_item_page(self):
         """跳转到目标演出详情页"""
         url = f"{self.base_url}?id={self.config.item_id}"
@@ -1104,9 +1069,8 @@ class DamaiTicketBot:
             logger.info("正在初始化浏览器（首次运行需下载驱动，约10-60秒）...")
             self._init_driver()
 
-            # 2. 加载Cookie或登录
-            if not self.load_cookies():
-                self.login()
+            # 只在当前浏览器窗口手动登录，不保存或恢复会话。
+            self.login()
 
             if self.stop_requested:
                 logger.info("已在登录阶段停止")
@@ -1216,8 +1180,7 @@ def main():
     使用步骤：
     1. 安装依赖: pip install selenium webdriver-manager
     2. 填写下方的配置信息
-    3. 首次运行会提示手动登录，登录后Cookie会保存
-    4. 后续运行可自动加载Cookie
+    3. 每次运行时请在浏览器中手动登录
     """
     
     config = TicketConfig(
